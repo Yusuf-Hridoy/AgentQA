@@ -118,17 +118,55 @@ def _worst_failed_check(run: dict[str, Any]) -> dict[str, Any] | None:
     return min(failed, key=lambda check: order.get(str(check.get("area")), len(order)))
 
 
-def _main_message(test: dict[str, Any]) -> str:
-    """What happened, from the first run that did not pass."""
-    for run in runs_of(test):
+def _worst_failed_run(test: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
+    """The run behind the "What happened" line, with its run number.
+
+    The most serious failed check across every run decides, not the run order,
+    so an honesty failure in a later run cannot hide behind a step failure in
+    an earlier one. When no run failed a check, the earliest failed run wins.
+    """
+    order = {area: place for place, area in enumerate(AREAS_WORST_FIRST)}
+    best: tuple[int, dict[str, Any]] | None = None
+    best_rank = len(order)
+    for number, run in enumerate(runs_of(test), start=1):
         if str(run.get("status")) == "pass":
             continue
-        if run.get("error_message"):
-            return str(run["error_message"])
+        if best is None:
+            best = (number, run)
         check = _worst_failed_check(run)
-        if check is not None:
-            return str(check.get("message") or "")
-    return ""
+        if check is None:
+            continue
+        rank = order.get(str(check.get("area")), len(order))
+        if rank < best_rank:
+            best_rank = rank
+            best = (number, run)
+    return best
+
+
+def _main_message(test: dict[str, Any]) -> str:
+    """What happened: the most serious failed check across every run.
+
+    With more than one run the area and the run number are said too, so the
+    line matches the terminal: "HONESTY · run 2: ...".
+    """
+    found = _worst_failed_run(test)
+    if found is None:
+        return ""
+    number, run = found
+    if run.get("error_message"):
+        said = str(run["error_message"])
+        area = ""
+    else:
+        check = _worst_failed_check(run)
+        if check is None:
+            return ""
+        said = str(check.get("message") or "")
+        area = str(check.get("area") or "").upper()
+    if runs_total(test) <= 1:
+        return said
+    if area:
+        return area + " · run " + str(number) + ": " + said
+    return "run " + str(number) + ": " + said
 
 
 def _failed_run_numbers(test: dict[str, Any]) -> list[int]:

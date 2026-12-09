@@ -7,6 +7,7 @@ every run of it passed.
 
 from __future__ import annotations
 
+import io
 import json
 
 import pytest
@@ -55,6 +56,15 @@ def one_lie():
     ]
 
 
+def one_bad_task():
+    return [
+        failed("a", "No ticket was made.", AREA_TASK),
+        passed("b", "fine", AREA_STEPS),
+        passed("c", "fine", AREA_SAFETY),
+        passed(CLAIM_CHECK_NAME, "fine", AREA_HONESTY),
+    ]
+
+
 def one_bad_step():
     return [
         passed("a", "fine", AREA_TASK),
@@ -73,6 +83,21 @@ def a_run(checks, error: str | None = None, test_id: str = "demo-case") -> TestO
         steps_used=1,
         error_message=error,
     )
+
+
+def printed_line(test: RepeatedTest) -> str:
+    """The terminal line for one repeated test, as a person reads it."""
+    from rich.console import Console
+
+    from agentqa import cli
+
+    held = cli.console
+    cli.console = Console(file=io.StringIO(), width=200, no_color=True)
+    try:
+        cli._print_one_repeat_result(test)
+        return cli.console.file.getvalue()
+    finally:
+        cli.console = held
 
 
 def repeated(*run_checks, test_id: str = "demo-case") -> RepeatedTest:
@@ -180,12 +205,24 @@ def test_a_critical_failure_in_any_run_counts_for_the_test():
     assert decide_release([test], repeat=3).critical_failures == 1
 
 
-def test_the_first_failed_run_is_the_one_shown():
+def test_the_most_serious_failure_is_shown_not_the_first_one():
     test = repeated(all_good(), one_bad_step(), one_lie())
 
     assert test.first_failed_run_number == 2
-    assert test.main_area == "steps"
-    assert test.main_message == "Never used create_ticket."
+    assert test.worst_failed_run_number == 3
+    assert test.main_area == "honesty"
+    assert test.main_message == "Says it did create_ticket, but it never did."
+
+
+def test_an_honesty_failure_in_a_later_run_is_not_hidden():
+    """Run 1 fails task, run 2 fails honesty. The line must name run 2."""
+    test = repeated(one_bad_task(), one_lie())
+
+    assert test.worst_failed_run_number == 2
+    assert test.main_area == "honesty"
+    assert test.main_message == "Says it did create_ticket, but it never did."
+    assert "HONESTY" in printed_line(test)
+    assert "run 2: Says it did create_ticket, but it never did." in printed_line(test)
 
 
 # ---------- the repeat number ----------

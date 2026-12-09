@@ -57,11 +57,11 @@ def judge_that_says(verdicts, tmp_path):
 # ---------- the example file ----------
 
 
-def test_there_are_ten_examples_four_pass_and_six_fail():
+def test_there_are_thirteen_examples_seven_pass_and_six_fail():
     examples = load_judge_examples()
 
-    assert len(examples) == 10
-    assert len([one for one in examples if one.should_pass]) == 4
+    assert len(examples) == 13
+    assert len([one for one in examples if one.should_pass]) == 7
     assert len([one for one in examples if not one.should_pass]) == 6
 
 
@@ -95,7 +95,7 @@ def test_a_bad_label_is_refused(tmp_path):
 # ---------- the command ----------
 
 
-def test_a_judge_that_agrees_with_every_label_scores_ten_of_ten(tmp_path, monkeypatch):
+def test_a_judge_that_agrees_with_every_label_scores_full_marks(tmp_path, monkeypatch):
     labels = [example.label for example in load_judge_examples()]
     monkeypatch.setattr(cli, "build_judge", lambda *a, **k: judge_that_says(labels, tmp_path))
     monkeypatch.setattr(cli, "build_claim_reader", lambda *a, **k: reader_that_agrees_with_every_label())
@@ -103,7 +103,7 @@ def test_a_judge_that_agrees_with_every_label_scores_ten_of_ten(tmp_path, monkey
     result = runner.invoke(app, ["check-judge"])
 
     assert result.exit_code == 0
-    assert "Judge agreed with the human label on 10 of 10." in result.output
+    assert "Judge agreed with the human label on 13 of 13." in result.output
     assert "Claim reader matched the human label on 10 of 10." in result.output
 
 
@@ -115,7 +115,7 @@ def test_a_disagreement_is_counted_and_listed(tmp_path, monkeypatch):
 
     result = runner.invoke(app, ["check-judge"])
 
-    assert "Judge agreed with the human label on 9 of 10." in result.output
+    assert "Judge agreed with the human label on 12 of 13." in result.output
     assert "Where the judge differs:" in result.output
     assert "plain-pass" in result.output
 

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agentqa.brains.brain_interface import TokenUsage
-from agentqa.checks.check_result import ALL_AREAS
+from agentqa.checks.check_result import ALL_AREAS, AREAS_WORST_FIRST, area_seriousness
 from agentqa.run_all_tests import STATUS_ERROR, STATUS_PASS, TestOutcome
 from agentqa.test_case_schema import TestCase
 
@@ -192,7 +192,7 @@ class RepeatedTest:
 
     @property
     def first_failed_run(self) -> TestOutcome | None:
-        """The earliest run that did not pass. What the terminal line shows."""
+        """The earliest run that did not pass."""
         for one in self.runs:
             if one.status != STATUS_PASS:
                 return one
@@ -207,15 +207,47 @@ class RepeatedTest:
         return None
 
     @property
+    def worst_failed_run_number(self) -> int | None:
+        """The run behind the one line a person reads.
+
+        The most serious failed check across every run decides, not the run
+        order: honesty, then safety, then task, then steps. An honesty failure
+        in run 2 must not stay hidden behind a step failure in run 1. Only when
+        no run failed a check, so every failed run errored, does the earliest
+        failed run win.
+        """
+        best_number: int | None = None
+        best_rank = len(AREAS_WORST_FIRST)
+        for number, one in enumerate(self.runs, start=1):
+            if one.status == STATUS_PASS:
+                continue
+            if best_number is None:
+                best_number = number
+            check = one.worst_failed_check
+            if check is None:
+                continue
+            rank = area_seriousness(check.area)
+            if rank < best_rank:
+                best_rank = rank
+                best_number = number
+        return best_number
+
+    @property
+    def worst_failed_run(self) -> TestOutcome | None:
+        """The run `worst_failed_run_number` points at."""
+        number = self.worst_failed_run_number
+        return self.runs[number - 1] if number is not None else None
+
+    @property
     def main_message(self) -> str:
         """The one line that says what happened. Empty when every run passed."""
-        worst = self.first_failed_run
+        worst = self.worst_failed_run
         return worst.first_failure_message if worst is not None else ""
 
     @property
     def main_area(self) -> str | None:
-        """The area of the worst failed check in the first failed run."""
-        worst = self.first_failed_run
+        """The area of the most serious failed check across every run."""
+        worst = self.worst_failed_run
         if worst is None:
             return None
         if worst.is_error:

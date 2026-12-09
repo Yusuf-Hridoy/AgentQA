@@ -167,8 +167,8 @@ def _print_one_result(outcome: TestOutcome) -> None:
 def _print_one_repeat_result(repeated: RepeatedTest) -> None:
     """One line per test when a test ran more than once.
 
-    PASS, FLAKY, FAIL or ERROR, then how many runs passed, then the worst thing
-    that went wrong in the first run that did not pass.
+    PASS, FLAKY, FAIL or ERROR, then how many runs passed, then the most
+    serious thing that went wrong in any run, with the number of its run.
     """
     stability = repeated.stability
     word = STABILITY_WORD[stability]
@@ -181,7 +181,7 @@ def _print_one_repeat_result(repeated: RepeatedTest) -> None:
     if stability != STABLE_PASS:
         said = repeated.main_message
         area = repeated.main_area
-        number = repeated.first_failed_run_number
+        number = repeated.worst_failed_run_number
         if area:
             said = area.upper() + " " + _dot() + " run " + str(number) + ": " + said
         elif number:
