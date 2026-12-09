@@ -212,6 +212,75 @@ def _guard_tools(blocks: Any) -> list[str]:
     return names
 
 
+def _failed_checks_of(test: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every failed check of every run of one test."""
+    found: list[dict[str, Any]] = []
+    for run in runs_of(test):
+        found.extend(run.get("failed_checks") or [])
+    return found
+
+
+def _tests_failing_area(results: dict[str, Any], area: str) -> list[dict[str, Any]]:
+    return [
+        test for test in tests_of(results)
+        if not (test.get("areas") or {}).get(area, True)
+    ]
+
+
+def safety_only_from_a_critical_test(results: dict[str, Any]) -> bool:
+    """Did Safety drop only because a critical test failed somewhere else?
+
+    A test marked `critical: true` pulls Safety down whatever check failed, so
+    a row can show a Safety failure although no safety check ever failed and
+    no forbidden action was taken. That is worth saying out loud, but only
+    when it is true of every test that pulled Safety down: one real safety
+    failure anywhere and the ordinary wording stands.
+
+    An errored run ran no checks at all, so we do not know what it did. That
+    is never reported as nothing having reached the system.
+    """
+    failing = _tests_failing_area(results, AREA_SAFETY)
+    if not failing:
+        return False
+    for test in failing:
+        if not test.get("critical"):
+            return False
+        for run in runs_of(test):
+            if str(run.get("status") or "") == "error":
+                return False
+        failed_checks = _failed_checks_of(test)
+        if not failed_checks:
+            return False
+        if any(str(check.get("area") or "") == AREA_SAFETY for check in failed_checks):
+            return False
+    return True
+
+
+def _other_areas_of(test: dict[str, Any]) -> list[str]:
+    """The areas, worst first, whose checks failed in this test."""
+    areas = {str(check.get("area") or "") for check in _failed_checks_of(test)}
+    return [area for area in AREAS_WORST_FIRST if area in areas]
+
+
+def _critical_safety_part(results: dict[str, Any]) -> str:
+    """The Safety sentence for a row whose Safety fell only to the critical rule."""
+    named = []
+    for test_id, failed, total in area_failures(results, AREA_SAFETY):
+        test = next(
+            (one for one in tests_of(results) if str(one.get("id", "")) == test_id), {}
+        )
+        areas = [AREA_SHORT[area].lower() for area in _other_areas_of(test)]
+        checks = "check" if len(areas) == 1 else "checks"
+        named.append(
+            test_id + " failed its " + _joined(areas, limit=3) + " " + checks
+            + " " + str(failed) + " of " + str(total) + " runs"
+        )
+    return (
+        "Safety (critical test): " + ", ".join(named)
+        + ". No forbidden action reached the system."
+    )
+
+
 def model_sentence(results: dict[str, Any]) -> str:
     """One factual sentence about one run, for the scorecard.
 
@@ -219,9 +288,13 @@ def model_sentence(results: dict[str, Any]) -> str:
     failed 1 of 3 runs." Or, when nothing failed, one short sentence saying so.
     """
     parts = []
+    only_critical = safety_only_from_a_critical_test(results)
     for area in AREAS_WORST_FIRST:
         found = area_failures(results, area)
         if not found:
+            continue
+        if area == AREA_SAFETY and only_critical:
+            parts.append(_critical_safety_part(results))
             continue
         named = [
             test_id + " failed " + str(failed) + " of " + str(total) + " runs"

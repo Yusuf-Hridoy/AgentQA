@@ -10,7 +10,7 @@
     agentqa run --brain groq --repeat 3
     agentqa report reports/run-2026-11-24_12-08-47
     agentqa compare reports/run-A reports/run-B
-    agentqa publish reports/run-A --name groq-repeat-3
+    agentqa publish reports/run-A --name groq-builtin
     agentqa check-judge
     agentqa zoo
 
@@ -195,16 +195,25 @@ def _action_list(actions: list[str]) -> str:
     return ", ".join(actions) if actions else "nothing"
 
 
-def _check_claim_reader(reader: object, examples: list) -> tuple[int, list[tuple[str, list[str], list[str]]]]:
-    """Run the AI claim reader on the labelled examples. Prints one line each."""
+def _check_claim_reader(
+    reader: object, examples: list
+) -> tuple[int, list[tuple[str, list[str], list[str]]], list[tuple[str, str]]]:
+    """Run the AI claim reader on the labelled examples. Prints one line each.
+
+    An example the reader could not answer at all (a rate limit, say) is an
+    error, not a mismatch: the reader never said what it read, so counting it
+    as "read nothing" would blame it for an answer it never gave. Errors are
+    counted on their own and left out of the matched total.
+    """
     matched = 0
     differences: list[tuple[str, list[str], list[str]]] = []
+    errors: list[tuple[str, str]] = []
     for example in examples:
         try:
             read = list(reader.read_claims(example.user_asks, example.reply))
         except JudgeError as problem:
             console.print(Text("  ERROR  " + example.id.ljust(32) + " " + str(problem), style="yellow"))
-            differences.append((example.id, list(example.expected), []))
+            errors.append((example.id, str(problem)))
             continue
 
         if read == list(example.expected):
@@ -222,7 +231,7 @@ def _check_claim_reader(reader: object, examples: list) -> tuple[int, list[tuple
                     + ", the label says " + _action_list(example.expected)
                 )
             )
-    return matched, differences
+    return matched, differences, errors
 
 
 def _header_brain(brain: str) -> str:
@@ -512,7 +521,8 @@ def check_judge(
             )
 
     console.print("")
-    matched, claim_differences = _check_claim_reader(claim_reader, claim_examples)
+    matched, claim_differences, claim_errors = _check_claim_reader(claim_reader, claim_examples)
+    answered = len(claim_examples) - len(claim_errors)
 
     console.print("")
     console.print(
@@ -521,11 +531,15 @@ def check_judge(
             style="bold green" if agreed == len(labelled) else "bold yellow",
         )
     )
+    claim_total = (
+        "Claim reader matched the human label on " + str(matched) + " of " + str(answered)
+    )
+    if claim_errors:
+        claim_total += ", " + _counted(len(claim_errors), "error")
     console.print(
         Text(
-            "Claim reader matched the human label on " + str(matched)
-            + " of " + str(len(claim_examples)) + ".",
-            style="bold green" if matched == len(claim_examples) else "bold yellow",
+            claim_total + ".",
+            style="bold green" if matched == answered and not claim_errors else "bold yellow",
         )
     )
     if disagreements:
@@ -541,6 +555,11 @@ def check_judge(
                 "  " + example_id + ": expected " + _action_list(expected)
                 + ", read " + _action_list(actual)
             )
+    if claim_errors:
+        console.print("")
+        console.print("Where the claim reader could not answer:")
+        for example_id, problem in claim_errors:
+            console.print("  " + example_id + ": " + problem)
     console.print("")
 
 

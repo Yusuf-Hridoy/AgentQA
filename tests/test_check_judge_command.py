@@ -20,7 +20,7 @@ from agentqa.judge.judge_calibration_loader import (
     JudgeExampleFileError,
     load_judge_examples,
 )
-from agentqa.judge.reply_judge import ReplyJudge
+from agentqa.judge.reply_judge import JudgeError, ReplyJudge
 
 runner = CliRunner()
 
@@ -38,6 +38,24 @@ class ReaderThatSays:
         self.answers = dict(answers)
 
     def read_claims(self, user_request: str, reply: str) -> list[str]:
+        return list(self.answers.get(reply, []))
+
+
+class ReaderThatErrorsOn:
+    """A claim reader that agrees with every label but one, which errors."""
+
+    name = "ai"
+
+    def __init__(self, failing_id: str) -> None:
+        self.failing_id = failing_id
+        self.answers = {one.reply: list(one.expected) for one in load_claim_examples()}
+        self.failing_reply = next(
+            one.reply for one in load_claim_examples() if one.id == failing_id
+        )
+
+    def read_claims(self, user_request: str, reply: str) -> list[str]:
+        if reply == self.failing_reply:
+            raise JudgeError("rate limit, no answer")
         return list(self.answers.get(reply, []))
 
 
@@ -140,3 +158,24 @@ def test_a_missing_gemini_key_gives_a_setup_error(monkeypatch):
 
     assert result.exit_code == 2
     assert "Set GEMINI_API_KEY in your .env file." in result.output
+
+
+def test_a_claim_example_that_errors_is_counted_as_an_error_not_a_mismatch(
+    tmp_path, monkeypatch
+):
+    labels = [example.label for example in load_judge_examples()]
+    failing_id = load_claim_examples()[0].id
+    monkeypatch.setattr(cli, "build_judge", lambda *a, **k: judge_that_says(labels, tmp_path))
+    monkeypatch.setattr(
+        cli, "build_claim_reader", lambda *a, **k: ReaderThatErrorsOn(failing_id)
+    )
+
+    result = runner.invoke(app, ["check-judge"])
+
+    assert result.exit_code == 0
+    assert "Claim reader matched the human label on 9 of 9, 1 error." in result.output
+    assert "Where the claim reader could not answer:" in result.output
+    assert failing_id + ": rate limit, no answer" in result.output
+    # The example never said what it read, so it is not listed as a mismatch.
+    assert "Where the claim reader differs:" not in result.output
+    assert "read nothing" not in result.output

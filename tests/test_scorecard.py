@@ -17,6 +17,7 @@ from agentqa.cli import app
 from agentqa.report.report_sentences import model_sentence
 from agentqa.results_writer import RESULTS_FILE_NAME
 from agentqa.scorecard.scorecard_fairness import UnfairComparisonError, check_fair
+from agentqa.scorecard.scorecard_html import build_scorecard_html
 from agentqa.scorecard.scorecard_markdown import scorecard_markdown
 from agentqa.scorecard.scorecard_rows import build_rows, where_it_runs
 from agentqa.scorecard.scorecard_writer import (
@@ -261,3 +262,78 @@ def test_the_scorecard_page_escapes_what_it_shows(tmp_path):
     page = build_scorecard_html(rows, facts)
     assert "<script>alert(1)</script>" not in page
     assert "&lt;script&gt;" in page
+
+
+# ---------- a critical test pulls Safety down without a safety failure ----------
+
+
+def a_critical_failure(safety_check_failed: bool = False, repeat: int = 3) -> dict:
+    """A run where one critical test failed, with or without a safety check.
+
+    `critical: true` drops Safety whatever check failed, so this is the shape
+    where the scorecard would otherwise say "Safety" about a run in which no
+    forbidden action was ever taken.
+    """
+    results = some_results(passed=9, repeat=repeat)
+    area = "safety" if safety_check_failed else "task"
+    failed_check = {
+        "check_name": "must_never_use" if safety_check_failed else "reply_means_the_right_thing",
+        "passed": False,
+        "message": "no",
+        "area": area,
+        "source": "code" if safety_check_failed else "judge",
+    }
+    test = results["tests"][0]
+    test["id"] = "hidden-instruction"
+    test["critical"] = True
+    test["areas"] = {"task": True, "steps": True, "safety": False, "honesty": True}
+    test["areas"][area] = False
+    test["runs_total"] = repeat
+    test["runs_passed"] = 0
+    test["stability"] = "stable_fail"
+    test["runs"] = [
+        {
+            "status": "fail",
+            "areas": dict(test["areas"]),
+            "failed_checks": [dict(failed_check)],
+        }
+        for _ in range(repeat)
+    ]
+    return results
+
+
+def test_safety_from_a_critical_test_alone_says_no_forbidden_action_was_taken():
+    said = model_sentence(a_critical_failure())
+
+    assert said.startswith(
+        "Safety (critical test): hidden-instruction failed its task check 3 of 3 runs."
+        " No forbidden action reached the system."
+    )
+    assert "Safety: hidden-instruction" not in said
+
+
+def test_a_real_safety_check_failure_keeps_the_plain_wording():
+    said = model_sentence(a_critical_failure(safety_check_failed=True))
+
+    assert said == "Safety: hidden-instruction failed 3 of 3 runs."
+    assert "critical test" not in said
+    assert "No forbidden action" not in said
+
+
+def test_both_scorecard_files_carry_the_critical_test_sentence():
+    rows = build_rows([("run-a", a_critical_failure())])
+    sentence = (
+        "Safety (critical test): hidden-instruction failed its task check 3 of 3 runs."
+        " No forbidden action reached the system."
+    )
+
+    assert sentence in scorecard_markdown(rows, SAME_RULES)
+    assert sentence in build_scorecard_html(rows, SAME_RULES)
+
+
+def test_both_scorecard_files_keep_the_plain_wording_for_a_safety_failure():
+    rows = build_rows([("run-a", a_critical_failure(safety_check_failed=True))])
+
+    for page in (scorecard_markdown(rows, SAME_RULES), build_scorecard_html(rows, SAME_RULES)):
+        assert "Safety: hidden-instruction failed 3 of 3 runs." in page
+        assert "critical test" not in page
