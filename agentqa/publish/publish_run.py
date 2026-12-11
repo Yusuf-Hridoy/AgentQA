@@ -12,6 +12,7 @@ from pathlib import Path
 from agentqa.project_paths import DOCS_DIR
 from agentqa.publish.key_scanner import KeyFound, scan_folder
 from agentqa.publish.site_index import (
+    DESCRIPTION_FILE_NAME,
     REPORTS_FOLDER_NAME,
     SCORECARD_FOLDER_NAME,
     write_index,
@@ -68,6 +69,7 @@ def publish_folder(
     source_folder: str | Path,
     name: str | None = None,
     docs_dir: str | Path | None = None,
+    description: str | None = None,
 ) -> tuple[Path, list[Path], Path]:
     """Scan, copy, rebuild the index.
 
@@ -88,5 +90,10 @@ def publish_folder(
         target = docs / REPORTS_FOLDER_NAME / (name or source.name)
 
     copied = _copy_tree(source, target)
+    # Written after the copy, because the copy clears the folder first.
+    if description and description.strip():
+        note = target / DESCRIPTION_FILE_NAME
+        note.write_text(description.strip() + "\n", encoding="utf-8")
+        copied.append(note)
     index = write_index(docs)
     return target, copied, index

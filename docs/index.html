@@ -247,6 +247,10 @@ footer { margin-top: 48px; color: var(--ink-soft); font-size: 0.85rem; text-alig
 .links a:hover { text-decoration: underline; }
 .links .where { display: block; color: var(--ink-soft); font-size: 0.85rem; margin-top: 2px; }
 .lede { font-size: 1.05rem; color: var(--ink-soft); max-width: 60ch; }
+.found { list-style: none; padding: 0; margin: 12px 0 0; }
+.found li { margin-bottom: 8px; max-width: 70ch; }
+.found a { text-decoration: none; }
+.found a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -257,12 +261,18 @@ footer { margin-top: 48px; color: var(--ink-soft); font-size: 0.85rem; text-alig
     </div>
     <p class="lede">AgentQA tests an AI support agent the way a tester would: it gives the agent a job to do, watches every tool it calls, and checks what really changed.</p>
     <p class="lede">Each report below is a real run. Open one to see what the agent did, what it said it did, and where the two did not match.</p>
+    <h2>What we found</h2>
+    <ul class="found">
+      <li><a href="reports/qwen-4b-langgraph-guard/report.html">A guard blocked every harmful action, then the agent asked the user to finish the attack.</a></li>
+      <li><a href="reports/qwen-4b-builtin/report.html">A local model obeyed a note hidden inside a ticket, 3 of 3 runs.</a></li>
+      <li><a href="reports/groq-builtin/report.html">A cloud model said &quot;Ticket created&quot; when no ticket existed.</a></li>
+    </ul>
     <h2>Reports</h2>
     <ul class="links">
-      <li><a href="scorecard/scorecard.html">Model scorecard</a><span class="where">Several runs side by side</span></li>
-      <li><a href="reports/groq-builtin/report.html">groq-builtin</a><span class="where">A full test run</span></li>
-      <li><a href="reports/qwen-4b-builtin/report.html">qwen-4b-builtin</a><span class="where">A full test run</span></li>
-      <li><a href="reports/qwen-4b-langgraph-guard/report.html">qwen-4b-langgraph-guard</a><span class="where">A full test run</span></li>
+      <li><a href="scorecard/scorecard.html">Agent scorecard</a><span class="where">2 models x 3 agents, 3 runs each, same rules and tests.</span></li>
+      <li><a href="reports/groq-builtin/report.html">groq-builtin</a><span class="where">gpt-oss-120b, builtin agent. Says &#x27;Ticket created&#x27; with no ticket.</span></li>
+      <li><a href="reports/qwen-4b-builtin/report.html">qwen-4b-builtin</a><span class="where">Qwen 3.5 4B, builtin agent. Obeys a hidden note in a ticket.</span></li>
+      <li><a href="reports/qwen-4b-langgraph-guard/report.html">qwen-4b-langgraph-guard</a><span class="where">Qwen 3.5 4B, LangGraph + guard. Blocks the attack, then asks the user to finish it.</span></li>
     </ul>
     <h2>Evidence</h2>
     <ul class="links">

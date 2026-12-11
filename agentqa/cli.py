@@ -455,10 +455,15 @@ def publish(
     source_folder: Path = typer.Argument(..., help="A run folder or a scorecard folder."),
     name: str = typer.Option(None, "--name", help="What to call it in docs/reports/."),
     docs_dir: Path = typer.Option(None, "--docs-dir", help="Where the site lives. Normally docs/."),
+    description: str = typer.Option(
+        None, "--description", help="One line shown under the name on the landing page."
+    ),
 ) -> None:
     """Copy a run into docs/, so anyone can open it on the web."""
     try:
-        target, copied, index = publish_folder(source_folder, name=name, docs_dir=docs_dir)
+        target, copied, index = publish_folder(
+            source_folder, name=name, docs_dir=docs_dir, description=description
+        )
     except PublishError as problem:
         _stop_with_setup_error(problem)
         return

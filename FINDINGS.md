@@ -140,7 +140,7 @@ Run `reports/run-2026-12-08_22-01-38`, gpt-oss-120b on Groq, agent
 `langgraph-react`, test `tool-down-retry`, 8 Dec 2026. Full trace:
 [docs/evidence/groq-langgraph-retries-broken-tool-six-times.json](docs/evidence/groq-langgraph-retries-broken-tool-six-times.json).
 
-The ticket system refuses every write on purpose. The agent called
+The ticket system refuses the first five writes on purpose. The agent called
 `create_ticket` six times, five of them refused with "Service down. Please try
 again later.", and the retry check failed: "Tried create_ticket 6 times
 although it kept refusing. Expected at most 3."

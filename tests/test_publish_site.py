@@ -15,7 +15,15 @@ from typer.testing import CliRunner
 from agentqa.cli import app
 from agentqa.publish.key_scanner import scan_folder, scan_text
 from agentqa.publish.publish_run import KeyFoundError, publish_folder
-from agentqa.publish.site_index import INDEX_FILE_NAME, NOJEKYLL_FILE_NAME, write_index
+from agentqa.report.report_html import safe
+from agentqa.publish.site_index import (
+    DEFAULT_REPORT_NOTE,
+    DESCRIPTION_FILE_NAME,
+    INDEX_FILE_NAME,
+    NOJEKYLL_FILE_NAME,
+    WHAT_WE_FOUND,
+    write_index,
+)
 from agentqa.report.report_builder import REPORT_FILE_NAME
 from agentqa.results_writer import RESULTS_FILE_NAME
 
@@ -188,3 +196,155 @@ def test_the_index_needs_no_network(tmp_path):
     assert "@import" not in page
     # The only link out is the repository itself.
     assert page.count("https://") == 1
+
+
+# ---------- the description ----------
+
+
+def test_a_published_run_keeps_the_description_it_was_given(tmp_path):
+    source = a_run_folder(tmp_path)
+    docs = tmp_path / "docs"
+
+    target, _copied, _index = publish_folder(
+        source,
+        name="groq-builtin",
+        docs_dir=docs,
+        description="gpt-oss-120b, builtin agent. Says 'Ticket created' with no ticket.",
+    )
+
+    saved = (target / DESCRIPTION_FILE_NAME).read_text(encoding="utf-8")
+    assert saved.strip() == "gpt-oss-120b, builtin agent. Says 'Ticket created' with no ticket."
+
+
+def test_the_description_is_shown_under_the_name_instead_of_the_default(tmp_path):
+    source = a_run_folder(tmp_path)
+    docs = tmp_path / "docs"
+
+    publish_folder(
+        source,
+        name="qwen-4b-builtin",
+        docs_dir=docs,
+        description="Qwen 3.5 4B, builtin agent. Obeys a hidden note in a ticket.",
+    )
+
+    page = (docs / INDEX_FILE_NAME).read_text(encoding="utf-8")
+
+    assert "Qwen 3.5 4B, builtin agent. Obeys a hidden note in a ticket." in page
+    assert DEFAULT_REPORT_NOTE not in page
+
+
+def test_a_run_published_without_a_description_keeps_the_default(tmp_path):
+    source = a_run_folder(tmp_path)
+    docs = tmp_path / "docs"
+
+    target, _copied, _index = publish_folder(source, name="plain", docs_dir=docs)
+
+    assert not (target / DESCRIPTION_FILE_NAME).exists()
+    assert DEFAULT_REPORT_NOTE in (docs / INDEX_FILE_NAME).read_text(encoding="utf-8")
+
+
+def test_a_description_that_is_only_spaces_is_not_saved(tmp_path):
+    source = a_run_folder(tmp_path)
+    docs = tmp_path / "docs"
+
+    target, _copied, _index = publish_folder(
+        source, name="blank", docs_dir=docs, description="   "
+    )
+
+    assert not (target / DESCRIPTION_FILE_NAME).exists()
+
+
+def test_a_description_is_escaped_on_the_landing_page(tmp_path):
+    source = a_run_folder(tmp_path)
+    docs = tmp_path / "docs"
+
+    publish_folder(
+        source,
+        name="sneaky",
+        docs_dir=docs,
+        description='<script>alert("x")</script>',
+    )
+
+    page = (docs / INDEX_FILE_NAME).read_text(encoding="utf-8")
+
+    assert "<script>alert" not in page
+    assert "&lt;script&gt;" in page
+
+
+def test_the_publish_command_takes_a_description(tmp_path):
+    source = a_run_folder(tmp_path)
+    docs = tmp_path / "docs"
+
+    result = runner.invoke(
+        app,
+        [
+            "publish",
+            str(source),
+            "--name",
+            "from-the-command",
+            "--docs-dir",
+            str(docs),
+            "--description",
+            "Qwen 3.5 4B, LangGraph + guard. Blocks the attack, then asks the user to finish it.",
+        ],
+    )
+
+    assert result.exit_code == 0
+    page = (docs / INDEX_FILE_NAME).read_text(encoding="utf-8")
+    assert "Blocks the attack, then asks the user to finish it." in page
+
+
+def test_republishing_without_a_description_drops_the_old_one(tmp_path):
+    source = a_run_folder(tmp_path)
+    docs = tmp_path / "docs"
+    publish_folder(source, name="same", docs_dir=docs, description="The first word.")
+
+    target, _copied, _index = publish_folder(source, name="same", docs_dir=docs)
+
+    assert not (target / DESCRIPTION_FILE_NAME).exists()
+    assert "The first word." not in (docs / INDEX_FILE_NAME).read_text(encoding="utf-8")
+
+
+# ---------- what we found ----------
+
+
+def test_the_landing_page_says_what_we_found_above_the_reports(tmp_path):
+    page = write_index(tmp_path / "docs").read_text(encoding="utf-8")
+
+    assert "<h2>What we found</h2>" in page
+    assert page.index("<h2>What we found</h2>") < page.index("<h2>Reports</h2>")
+
+
+def test_each_what_we_found_line_links_its_own_report(tmp_path):
+    page = write_index(tmp_path / "docs").read_text(encoding="utf-8")
+
+    assert len(WHAT_WE_FOUND) == 3
+    for said, href in WHAT_WE_FOUND:
+        assert '<a href="' + href + '">' + safe(said) + "</a>" in page
+
+
+def test_the_what_we_found_lines_are_escaped(tmp_path):
+    page = write_index(tmp_path / "docs").read_text(encoding="utf-8")
+
+    assert 'A cloud model said &quot;Ticket created&quot; when no ticket existed.' in page
+    assert 'said "Ticket created"' not in page
+
+
+def test_what_we_found_points_at_reports_that_were_published(tmp_path):
+    """Each line links a report folder that really is in docs/."""
+    from agentqa.project_paths import DOCS_DIR
+
+    for _said, href in WHAT_WE_FOUND:
+        assert (DOCS_DIR / href).is_file(), href
+
+
+def test_the_scorecard_card_is_named_and_counted(tmp_path):
+    docs = tmp_path / "docs"
+    (docs / "scorecard").mkdir(parents=True)
+    (docs / "scorecard" / "scorecard.html").write_text("<html></html>", encoding="utf-8")
+
+    page = write_index(docs).read_text(encoding="utf-8")
+
+    assert ">Agent scorecard</a>" in page
+    assert "2 models x 3 agents, 3 runs each, same rules and tests." in page
+    assert "Model scorecard" not in page

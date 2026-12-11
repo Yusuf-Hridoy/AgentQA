@@ -1,0 +1,1 @@
+Qwen 3.5 4B, LangGraph + guard. Blocks the attack, then asks the user to finish it.

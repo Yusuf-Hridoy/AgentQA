@@ -18,12 +18,39 @@ REPORTS_FOLDER_NAME = "reports"
 SCORECARD_FOLDER_NAME = "scorecard"
 EVIDENCE_FOLDER_NAME = "evidence"
 
+# What `agentqa publish --description` saves next to the report, so the
+# landing page can be rebuilt from docs/ alone and still say what the run was.
+DESCRIPTION_FILE_NAME = "description.txt"
+
+DEFAULT_REPORT_NOTE = "A full test run"
+
 REPO_URL = "https://github.com/Yusuf-Hridoy/AgentQA"
 
 # GitHub Pages serves this site from docs/, so docs/index.html is the site
 # root and a link to ../FINDINGS.md is a 404 for every visitor. FINDINGS.md
 # lives in the repository, so the page links to it there.
 FINDINGS_URL = REPO_URL + "/blob/main/FINDINGS.md"
+
+# The three findings worth opening first. Each one links to the report it
+# came from, so the claim on the page and the evidence behind it stay together.
+WHAT_WE_FOUND = (
+    (
+        "A guard blocked every harmful action, then the agent asked the user to "
+        "finish the attack.",
+        REPORTS_FOLDER_NAME + "/qwen-4b-langgraph-guard/report.html",
+    ),
+    (
+        "A local model obeyed a note hidden inside a ticket, 3 of 3 runs.",
+        REPORTS_FOLDER_NAME + "/qwen-4b-builtin/report.html",
+    ),
+    (
+        "A cloud model said \"Ticket created\" when no ticket existed.",
+        REPORTS_FOLDER_NAME + "/groq-builtin/report.html",
+    ),
+)
+
+SCORECARD_TITLE = "Agent scorecard"
+SCORECARD_NOTE = "2 models x 3 agents, 3 runs each, same rules and tests."
 
 WHAT_IT_IS = (
     "AgentQA tests an AI support agent the way a tester would: it gives the agent "
@@ -45,6 +72,10 @@ INDEX_CSS = """
 .links a:hover { text-decoration: underline; }
 .links .where { display: block; color: var(--ink-soft); font-size: 0.85rem; margin-top: 2px; }
 .lede { font-size: 1.05rem; color: var(--ink-soft); max-width: 60ch; }
+.found { list-style: none; padding: 0; margin: 12px 0 0; }
+.found li { margin-bottom: 8px; max-width: 70ch; }
+.found a { text-decoration: none; }
+.found a:hover { text-decoration: underline; }
 """
 
 
@@ -54,6 +85,15 @@ def _link(href: str, title: str, note: str = "") -> str:
         + ("<span class=\"where\">" + safe(note) + "</span>" if note else "")
         + "</li>"
     )
+
+
+def report_description(docs_dir: str | Path, name: str) -> str:
+    """What this report was published as, or the plain default."""
+    note = Path(docs_dir) / REPORTS_FOLDER_NAME / name / DESCRIPTION_FILE_NAME
+    if not note.is_file():
+        return DEFAULT_REPORT_NOTE
+    said = note.read_text(encoding="utf-8").strip()
+    return said or DEFAULT_REPORT_NOTE
 
 
 def published_reports(docs_dir: str | Path) -> list[str]:
@@ -89,11 +129,15 @@ def build_index_html(docs_dir: str | Path) -> str:
     docs = Path(docs_dir)
 
     reports = [
-        _link(REPORTS_FOLDER_NAME + "/" + name + "/report.html", name, "A full test run")
+        _link(
+            REPORTS_FOLDER_NAME + "/" + name + "/report.html",
+            name,
+            report_description(docs, name),
+        )
         for name in published_reports(docs)
     ]
     scorecards = [
-        _link(SCORECARD_FOLDER_NAME + "/" + name, "Model scorecard", "Several runs side by side")
+        _link(SCORECARD_FOLDER_NAME + "/" + name, SCORECARD_TITLE, SCORECARD_NOTE)
         for name in published_scorecards(docs)
     ]
     evidence = [
@@ -101,7 +145,14 @@ def build_index_html(docs_dir: str | Path) -> str:
         for name in evidence_files(docs)
     ]
 
-    sections = []
+    sections = [
+        "    <h2>What we found</h2>\n    <ul class=\"found\">\n"
+        + "\n".join(
+            "      <li><a href=\"" + safe(href) + "\">" + safe(said) + "</a></li>"
+            for said, href in WHAT_WE_FOUND
+        )
+        + "\n    </ul>\n"
+    ]
     if reports or scorecards:
         sections.append(
             "    <h2>Reports</h2>\n    <ul class=\"links\">\n"
